@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Teacher Attendance Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Khmer:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" type="image/png" href="logo.png">
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+  <body>
+
+    <div class="app-brand">
+        <img src="logo.png" alt="Student Attendance Logo">
+        <h2>Student Attendance System</h2>
+    </div>
+
+</body>
+
+  <!-- LOGIN ONLY SCREEN -->
+  <div id="authScreen" class="auth-wrap">
+    <div class="card auth-card">
+      <div class="brand" style="justify-content:center; margin-bottom:20px;">
+        <img src="logo.png" alt="App Logo" class="brand-logo">
+        <div>
+          <div class="brand-title" data-i18n="appTitle">Attendance Portal</div>
+          <div class="brand-sub" data-i18n="appSub">Teacher Workspace</div>
+        </div>
+      </div>
+
+      <form id="loginForm" onsubmit="handleLogin(event)">
+        <div class="field">
+          <label data-i18n="username">Username</label>
+          <input type="text" id="loginUser" required autocomplete="username" />
+        </div>
+        <div class="field">
+          <label data-i18n="password">Password</label>
+          <input type="password" id="loginPass" required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary" id="loginBtn" data-i18n="loginBtn">Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="appScreen" class="hidden">
+    <div class="container">
+      <div class="topbar">
+        <div class="brand">
+          <svg width="32" height="32" viewBox="0 0 40 40" fill="none">
+            <rect width="40" height="40" rx="10" fill="#4f46e5"/>
+            <path d="M12 21L17.5 26.5L28 14.5" stroke="#10b981" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <div>
+            <div class="brand-title" id="headerTeacher">Teacher</div>
+            <div class="brand-sub" id="headerClass">Class A</div>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="pill-btn" onclick="toggleLang()" id="langBtnTop">KH</button>
+          <button class="pill-btn" onclick="toggleTheme()" id="themeBtnTop">🌙</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: TAKE ATTENDANCE -->
+      <section id="view-att">
+        <div class="card">
+          <div class="toolbar">
+            <input type="date" id="attDate" disabled />
+            <button class="btn btn-outline btn-sm" onclick="markAllPresent()" data-i18n="markAll">Mark All Present</button>
+          </div>
+          <div id="attList"></div>
+          <button class="btn btn-primary" style="margin-top:8px;" id="saveAttBtn" onclick="saveAttendance()" data-i18n="saveAtt">Save Attendance</button>
+
+          <div id="attSummary" class="summary-grid hidden">
+            <div class="sum-box"><div class="sum-val" id="sumTotal">0</div><div class="sum-lbl" data-i18n="total">Total</div></div>
+            <div class="sum-box"><div class="sum-val" style="color:var(--emerald)" id="sumPresent">0</div><div class="sum-lbl" data-i18n="present">Present</div></div>
+            <div class="sum-box"><div class="sum-val" style="color:var(--rose)" id="sumAbsent">0</div><div class="sum-lbl" data-i18n="absent">Absent</div></div>
+            <div class="sum-box"><div class="sum-val" style="color:var(--amber)" id="sumExcused">0</div><div class="sum-lbl" data-i18n="excused">Excused</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: STUDENTS -->
+      <section id="view-students" class="hidden">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <h3 style="font-size:16px;" data-i18n="studentsTitle">Students</h3>
+            <button class="btn btn-primary btn-sm" onclick="openAddStudent()" data-i18n="addStudent">+ Add New Student</button>
+          </div>
+          <div id="studentsList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: HISTORY -->
+      <section id="view-history" class="hidden">
+        <div class="card">
+          <div class="cal-header">
+            <button class="pill-btn" onclick="shiftMonth(-1)">‹</button>
+            <div class="cal-title" id="calTitle">December 2026</div>
+            <button class="pill-btn" onclick="shiftMonth(1)">›</button>
+          </div>
+          <div class="cal-grid" id="calGrid"></div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:14px; font-weight:800; margin-bottom:10px;" id="histDayTitle">Select a day</div>
+          <div id="histDayList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SETTINGS (No Change Password) -->
+      <section id="view-settings" class="hidden">
+        <div class="card">
+          <h3 style="font-size:16px; margin-bottom:10px;" data-i18n="settingsTitle">Settings</h3>
+          <div class="setting-row">
+            <div>
+              <div style="font-weight:700; font-size:14px;" id="setTeacherName">Teacher</div>
+              <div style="font-size:12px; color:var(--muted);" id="setTeacherMeta">@user · Class A</div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span style="font-weight:600; font-size:14px;" data-i18n="language">Language</span>
+            <button class="btn btn-outline btn-sm" onclick="toggleLang()" id="langBtnSet">English / ខ្មែរ</button>
+          </div>
+          <div class="setting-row">
+            <span style="font-weight:600; font-size:14px;" data-i18n="theme">Appearance</span>
+            <button class="btn btn-outline btn-sm" onclick="toggleTheme()" id="themeBtnSet">Light / Dark</button>
+          </div>
+          <div style="margin-top:14px;">
+            <button class="btn btn-danger" onclick="logout()" data-i18n="logout">Log Out</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- BOTTOM NAV -->
+    <nav class="bottom-nav">
+      <button class="nav-item active" onclick="switchTab('att')" id="nav-att">
+        <span>✅</span><span data-i18n="navAtt">Take Att</span>
+      </button>
+      <button class="nav-item" onclick="switchTab('students')" id="nav-students">
+        <span>👥</span><span data-i18n="navStudents">Students</span>
+      </button>
+      <button class="nav-item" onclick="switchTab('history')" id="nav-history">
+        <span>📅</span><span data-i18n="navHistory">History</span>
+      </button>
+      <button class="nav-item" onclick="switchTab('settings')" id="nav-settings">
+        <span>⚙️</span><span data-i18n="navSettings">Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ADD STUDENT MODAL -->
+  <div id="addStudentModal" class="modal-bg hidden">
+    <div class="card modal">
+      <h3 style="margin-bottom:12px;" data-i18n="addStudent">Add New Student</h3>
+      <form onsubmit="handleAddStudent(event)">
+        <div class="field"><label data-i18n="studentName">Name</label><input type="text" id="stName" required /></div>
+        <div class="field">
+          <label data-i18n="gender">Gender</label>
+          <select id="stGender">
+            <option value="Male">Male</option>
+            <option value="Female">Female</option>
+          </select>
+        </div>
+        <div class="field"><label data-i18n="level">Level</label><input type="text" id="stLevel" placeholder="Beginner" required /></div>
+        <div class="field"><label data-i18n="phone">Phone</label><input type="tel" id="stPhone" placeholder="012 345 678" /></div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-outline" onclick="closeModals()" data-i18n="cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="addStBtn" data-i18n="save">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
