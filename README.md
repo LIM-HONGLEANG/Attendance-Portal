@@ -8,7 +8,7 @@ Features
 
 Teacher login & class isolation: Authenticates against Teachers and loads rosters from the tab matching class_name.
 
-Daily lock & local date: Uses getLocalToday() and locks submissions after saving (Already Saved ✓ / បានរក្សាទុករួចហើយ ✓).
+Daily lock & local date: Uses getLocalToday() and locks submissions after saving (Already Saved ✓ / ✓).
 
 Roster & history controls: Filters inactive students (active: Yes/No) without deleting history, with calendar review, EN/KH toggle, and dark/light mode.
 
