@@ -8,6 +8,8 @@ function getLocalToday() {
   return `${y}-${m}-${d}`;
 }
 
+let isSavingAttendance = false;
+
 let state = {
   user: JSON.parse(localStorage.getItem('att_user') || 'null'),
   lang: localStorage.getItem('att_lang') || 'en',
@@ -15,6 +17,7 @@ let state = {
   students: [],
   attDraft: {},
   history: [],
+  serverLocked: {}, // key: `${class_name}::${YYYY-MM-DD}` -> boolean
   calYear: new Date().getFullYear(),
   calMonth: new Date().getMonth(),
   selectedDate: getLocalToday()
@@ -51,16 +54,22 @@ const i18n = {
 
 function t(key) { return (i18n[state.lang] && i18n[state.lang][key]) || key; }
 
+function lockKey(dateStr, className = state.user?.class_name || '') {
+  return `${String(className).trim()}::${String(dateStr || '').trim().slice(0, 10)}`;
+}
+
 function applyI18n() {
   document.querySelectorAll('[data-i18n]').forEach(el => {
     el.textContent = t(el.getAttribute('data-i18n'));
   });
-  document.getElementById('langBtnTop').textContent = state.lang === 'en' ? 'KH' : 'EN';
+  const langBtn = document.getElementById('langBtnTop');
+  if (langBtn) langBtn.textContent = state.lang === 'en' ? 'KH' : 'EN';
 }
 
 function applyTheme() {
   document.body.classList.toggle('dark', state.dark);
-  document.getElementById('themeBtnTop').textContent = state.dark ? '☀️' : '🌙';
+  const themeBtn = document.getElementById('themeBtnTop');
+  if (themeBtn) themeBtn.textContent = state.dark ? '☀️' : '🌙';
 }
 
 function toggleLang() {
@@ -79,26 +88,47 @@ function toggleTheme() {
 
 function toast(msg) {
   const el = document.getElementById('toast');
+  if (!el) return;
   el.textContent = msg;
   el.classList.remove('hidden');
   setTimeout(() => el.classList.add('hidden'), 2600);
 }
 
 function isDateSaved(dateStr) {
-  return state.history.some(h => h.date === dateStr);
+  const key = lockKey(dateStr);
+  if (state.serverLocked[key]) return true;
+  return state.history.some(h => String(h.date || '').slice(0, 10) === dateStr);
+}
+
+async function syncAttendanceLock(dateStr, className = state.user?.class_name) {
+  if (!API_URL || !dateStr || !className) return;
+  const key = lockKey(dateStr, className);
+  try {
+    const url = `${API_URL}?action=attendanceStatus&date=${encodeURIComponent(dateStr)}&class_name=${encodeURIComponent(className)}`;
+    const res = await fetch(url);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && typeof data.alreadySaved === 'boolean') {
+      state.serverLocked[key] = data.alreadySaved;
+      updateSaveState(dateStr);
+    }
+  } catch (err) {
+    console.error('Failed to sync attendance lock:', err);
+  }
 }
 
 function updateSaveState(dateStr) {
   const saved = isDateSaved(dateStr);
   const saveBtn = document.getElementById('saveAttBtn');
   if (saveBtn) {
-    saveBtn.disabled = saved;
+    saveBtn.disabled = saved || isSavingAttendance;
+    saveBtn.dataset.locked = saved ? 'true' : 'false';
     saveBtn.textContent = saved ? t('alreadySaved') : t('saveAtt');
   }
   const summary = document.getElementById('attSummary');
   if (summary) {
     if (saved) {
-      const recs = state.history.filter(h => h.date === dateStr);
+      const recs = state.history.filter(h => String(h.date || '').slice(0, 10) === dateStr);
       document.getElementById('sumTotal').textContent = recs.length;
       document.getElementById('sumPresent').textContent = recs.filter(r => r.status === 'Present').length;
       document.getElementById('sumAbsent').textContent = recs.filter(r => r.status === 'Absent').length;
@@ -116,6 +146,12 @@ async function api(payload) {
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(payload)
   });
+  return res.json();
+}
+
+async function apiGet(params) {
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`${API_URL}?${qs}`);
   return res.json();
 }
 
@@ -143,6 +179,7 @@ async function handleLogin(e) {
 function logout() {
   localStorage.removeItem('att_user');
   state.user = null;
+  state.serverLocked = {};
   document.getElementById('appScreen').classList.add('hidden');
   document.getElementById('authScreen').classList.remove('hidden');
 }
@@ -158,21 +195,29 @@ function switchTab(tab) {
   }
   if (tab === 'att') {
     renderAttList();
+    syncAttendanceLock(state.selectedDate, state.user?.class_name);
   }
 }
 
 async function loadData() {
   try {
+    const className = state.user.class_name;
+    const dateStr = (document.getElementById('attDate')?.value) || state.selectedDate || getLocalToday();
+
     const [stRes, hiRes] = await Promise.all([
-      api({ action: 'getStudents', class_name: state.user.class_name }),
-      api({ action: 'getHistory', class_name: state.user.class_name })
+      apiGet({ action: 'students', class_name: className }).catch(() => api({ action: 'getStudents', class_name: className })),
+      apiGet({ action: 'history', class_name: className }).catch(() => api({ action: 'getHistory', class_name: className }))
     ]);
-    if (stRes.ok) state.students = stRes.students || [];
-    if (hiRes.ok) state.history = hiRes.history || [];
+
+    if (stRes && stRes.ok) state.students = stRes.students || [];
+    if (hiRes && hiRes.ok) state.history = hiRes.history || hiRes.records || [];
+
     renderAttList();
     renderStudentsList();
     renderCalendar();
     renderHistoryDay();
+
+    await syncAttendanceLock(dateStr, className);
   } catch {
     toast('Failed to load data');
   }
@@ -192,13 +237,13 @@ function renderAttList() {
   }
 
   const saved = isDateSaved(dateStr);
-  const savedRecs = saved ? state.history.filter(h => h.date === dateStr) : [];
+  const savedRecs = saved ? state.history.filter(h => String(h.date || '').slice(0, 10) === dateStr) : [];
 
   container.innerHTML = state.students.map((s, i) => {
     const sid = s.id || s.name;
     let entry;
     if (saved) {
-      const match = savedRecs.find(r => (r.id && r.id === s.id) || r.name === s.name);
+      const match = savedRecs.find(r => (r.id && r.id === s.id) || (r.student_name || r.name) === s.name);
       entry = match ? { status: match.status, note: match.note || '' } : { status: 'Present', note: '' };
     } else {
       entry = state.attDraft[sid] || { status: 'Present', note: '' };
@@ -253,17 +298,25 @@ function markAllPresent() {
 }
 
 async function saveAttendance() {
+  if (isSavingAttendance) return;
   if (!state.students.length) return toast('No students to save');
   const date = document.getElementById('attDate').value || getLocalToday();
   if (isDateSaved(date)) return toast(t('alreadySaved'));
 
+  isSavingAttendance = true;
   const btn = document.getElementById('saveAttBtn');
-  btn.disabled = true;
+  if (btn) btn.disabled = true;
 
   const records = state.students.map(s => {
     const sid = s.id || s.name;
     const entry = state.attDraft[sid] || { status: 'Present', note: '' };
-    return { id: sid, name: s.name, status: entry.status, note: entry.status === 'Excused' ? entry.note : '' };
+    return {
+      id: sid,
+      name: s.name,
+      student_name: s.name,
+      status: entry.status,
+      note: entry.status === 'Excused' ? entry.note : ''
+    };
   });
 
   try {
@@ -274,19 +327,33 @@ async function saveAttendance() {
       updated_by: state.user.username,
       records
     });
+
+    if (res.code === 'ALREADY_SAVED' || res.alreadySaved) {
+      state.serverLocked[lockKey(date)] = true;
+      renderAttList();
+      return toast(t('alreadySaved'));
+    }
+
     if (!res.ok) {
-      btn.disabled = false;
+      updateSaveState(date);
       return toast(res.message || 'Save failed');
     }
 
-    state.history = state.history.filter(h => h.date !== date).concat(records.map(r => ({ ...r, date })));
+    state.serverLocked[lockKey(date)] = true;
+    state.history = state.history
+      .filter(h => String(h.date || '').slice(0, 10) !== date)
+      .concat(records.map(r => ({ ...r, date })));
+
     renderAttList();
     renderCalendar();
     renderHistoryDay();
     toast('Attendance saved!');
   } catch {
-    btn.disabled = false;
+    updateSaveState(date);
     toast('Connection error');
+  } finally {
+    isSavingAttendance = false;
+    updateSaveState(date);
   }
 }
 
@@ -322,17 +389,20 @@ async function handleAddStudent(e) {
   e.preventDefault();
   const btn = document.getElementById('addStBtn');
   btn.disabled = true;
+  const studentPayload = {
+    name: document.getElementById('stName').value.trim(),
+    gender: document.getElementById('stGender').value,
+    level: document.getElementById('stLevel').value.trim(),
+    phone: document.getElementById('stPhone').value.trim()
+  };
   try {
     const res = await api({
       action: 'addStudent',
       class_name: state.user.class_name,
-      name: document.getElementById('stName').value.trim(),
-      gender: document.getElementById('stGender').value,
-      level: document.getElementById('stLevel').value.trim(),
-      phone: document.getElementById('stPhone').value.trim()
+      ...studentPayload
     });
     if (!res.ok) return toast(res.message || 'Failed');
-    state.students.push(res.student);
+    state.students.push(res.student || studentPayload);
     e.target.reset();
     closeModals();
     renderStudentsList();
@@ -366,7 +436,7 @@ function renderCalendar() {
 
   for (let d = 1; d <= daysInMonth; d++) {
     const dateStr = `${state.calYear}-${String(state.calMonth + 1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-    const recs = state.history.filter(h => h.date === dateStr);
+    const recs = state.history.filter(h => String(h.date || '').slice(0, 10) === dateStr);
     let dot = '';
     if (recs.length) {
       const hasAbsent = recs.some(r => r.status === 'Absent');
@@ -387,25 +457,29 @@ function selectDate(dateStr) {
 function renderHistoryDay() {
   document.getElementById('histDayTitle').textContent = state.selectedDate;
   const list = document.getElementById('histDayList');
-  const recs = state.history.filter(h => h.date === state.selectedDate);
+  const recs = state.history.filter(h => String(h.date || '').slice(0, 10) === state.selectedDate);
   if (!recs.length) {
     list.innerHTML = `<div class="empty-state">No attendance saved for this date.</div>`;
     return;
   }
-  list.innerHTML = recs.map((r, i) => `
-    <div class="student-row">
-      <div class="student-line">
-        <div class="student-info">
-          <div class="num-badge">${i + 1}</div>
-          <div>
-            <div class="student-name">${escapeHtml(r.name)}</div>
-            ${r.status === 'Excused' && r.note ? `<div class="student-meta">${escapeHtml(r.note)}</div>` : ''}
+  list.innerHTML = recs.map((r, i) => {
+    const label = r.student_name || r.name || '';
+    const statusKey = String(r.status || '').toLowerCase();
+    return `
+      <div class="student-row">
+        <div class="student-line">
+          <div class="student-info">
+            <div class="num-badge">${i + 1}</div>
+            <div>
+              <div class="student-name">${escapeHtml(label)}</div>
+              ${r.status === 'Excused' && r.note ? `<div class="student-meta">${escapeHtml(r.note)}</div>` : ''}
+            </div>
           </div>
+          <span class="badge badge-${statusKey}">${t(statusKey)}</span>
         </div>
-        <span class="badge badge-${r.status.toLowerCase()}">${t(r.status.toLowerCase())}</span>
       </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 function escapeHtml(str) {
@@ -426,7 +500,17 @@ function initApp() {
   document.getElementById('headerClass').textContent = state.user.class_name;
   document.getElementById('setTeacherName').textContent = state.user.full_name;
   document.getElementById('setTeacherMeta').textContent = `@${state.user.username} · ${state.user.class_name}`;
-  document.getElementById('attDate').value = state.selectedDate;
+
+  const dateInput = document.getElementById('attDate');
+  if (dateInput) {
+    dateInput.value = state.selectedDate;
+    dateInput.onchange = () => {
+      state.selectedDate = dateInput.value || getLocalToday();
+      renderAttList();
+      syncAttendanceLock(state.selectedDate, state.user?.class_name);
+    };
+  }
+
   applyI18n();
   loadData();
 }
